@@ -2,8 +2,6 @@
 
 Dashboard GUI untuk ASV (Autonomous Surface Vehicle) yang membaca telemetri Pixhawk dan mendeteksi buoy merah dan hijau dari kamera secara real-time menggunakan model YOLOv8.
 
-![Dashboard](docs/screenshot.png)
-
 ## Fitur
 
 - Telemetri roll, pitch, dan yaw dari Pixhawk
