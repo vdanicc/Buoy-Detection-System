@@ -466,12 +466,9 @@ class MainWindow(QMainWindow):
             self.refreshing_cameras = False
 
     def _update_video_layout(self, *_args) -> None:
-        """Sembunyikan panel kamera yang tidak dipakai agar kamera lain tampil besar."""
-        for role, panel in self.video_panels.items():
-            used = self.camera_combos[role].currentData() not in (None, NOT_USED)
-            panel.setVisible(used or self.workers.get(role) is not None)
-        if not any(p.isVisible() for p in self.video_panels.values()):
-            self.video_panels["front"].setVisible(True)
+        """Dua panel kamera (depan & belakang) selalu ditampilkan."""
+        for panel in self.video_panels.values():
+            panel.setVisible(True)
 
     def _on_confidence_changed(self, value: int) -> None:
         self.confidence_value.setText(f"{value}%")
