@@ -7,3 +7,4 @@ captures/*.jpg
 captures/*.png
 # CATATAN: weights/best.pt SENGAJA ikut di-push (model ~6 MB) supaya setelah
 # git clone program langsung bisa mendeteksi buoy tanpa menyalin model manual.
+map_cache/

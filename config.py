@@ -16,7 +16,7 @@ CAMERA_SCAN_RANGE = range(0, 6)
 # Indeks default; di GUI bisa dipilih ulang lewat dropdown.
 # ---------------------------------------------------------------------------
 FRONT_CAMERA_INDEX = 0
-REAR_CAMERA_INDEX = 1
+REAR_CAMERA_INDEX = -1   # -1 = kamera belakang TIDAK dipakai (versi satu kamera depan)
 # Resolusi capture. Turunkan ke 640x480 jika mini PC berat / USB bandwidth
 # tidak cukup untuk dua kamera sekaligus.
 CAMERA_FRAME_WIDTH = 1280
@@ -113,7 +113,7 @@ DIRECTION_CHANGE_PAUSE_S = 0.5
 # LOGIKA KEPUTUSAN
 # ===========================================================================
 # Kamera yang dipakai untuk keputusan: ("front", "rear") atau ("front",).
-DECISION_CAMERAS = ("front", "rear")
+DECISION_CAMERAS = ("front",)   # hanya kamera depan; tambahkan "rear" jika kamera belakang dipakai lagi
 # Buoy harus terlihat terus selama ini sebelum thruster bergerak (anti-flicker).
 CONFIRM_TIME_S = 0.3
 # Jika buoy hilang sesaat (deteksi kedip), aksi terakhir ditahan selama ini
@@ -121,3 +121,18 @@ CONFIRM_TIME_S = 0.3
 LOST_HOLD_S = 0.3
 # Data kamera lebih tua dari ini dianggap tidak valid (kamera macet/putus).
 CAMERA_STALE_S = 1.0
+
+# ===========================================================================
+# PETA LEAFLET (posisi kapal dari GPS Pixhawk)
+# ===========================================================================
+GPS_RATE_HZ = 5                    # minta Pixhawk kirim posisi GPS sebanyak ini per detik
+MAP_HTML = PROJECT_DIR / "map" / "map.html"   # halaman peta Leaflet
+MAP_CACHE_DIR = PROJECT_DIR / "map_cache"     # cache gambar peta (seperti cache browser)
+MAP_DEFAULT_LAYER = "satelit"      # "satelit" atau "jalan"
+MAP_DEFAULT_CENTER = (-2.5, 118.0) # titik tengah peta sebelum GPS fix (tengah Indonesia)
+MAP_DEFAULT_ZOOM = 5
+MAP_FIX_ZOOM = 18                  # zoom saat GPS pertama kali fix
+MAP_UPDATE_HZ = 4                  # update posisi kapal di peta per detik
+MAP_TRACK_MIN_STEP_M = 0.5         # titik jejak baru jika kapal bergeser >= ini (meter)
+MAP_TRACK_MAX_POINTS = 5000        # jumlah maksimal titik jejak
+MAP_USER_AGENT = "BuoyDetectionSystem/1.0 (ASV student project; PySide6 QtWebEngine)"

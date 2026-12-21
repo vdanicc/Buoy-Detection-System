@@ -21,3 +21,11 @@ Deteksi (`detector.py`, `worker.py`), aturan keputusan (`decision.py`), kontrol 
 ## Sudah diuji / belum diuji
 - Sudah diuji (simulasi tanpa perangkat): logika pembacaan ATTITUDE dengan pesan MAVLink palsu, konversi radian → derajat, pembersihan data saat putus, permintaan stream untuk PX4 dan ArduPilot, logika tampilan kartu, dan `decision.py`. Semua file Python lolos kompilasi.
 - **Belum diuji**: tampilan GUI PySide6 yang sebenarnya, koneksi ke Pixhawk asli, kamera asli, dan thruster asli. Ini perlu dicoba langsung di laptop kamu sebelum push (lihat checklist).
+
+## Pembaruan: satu kamera + peta
+- **Satu kamera depan**: `ui.py` `ROLES = ("front",)`, `config.py` `DECISION_CAMERAS = ("front",)` dan `REAR_CAMERA_INDEX = -1`. Jika kamera belakang dipakai lagi, ubah ketiganya.
+- **Peta Leaflet** (pola dari versi temannya): `map_widget.py`, folder `map/` (Leaflet lokal), `ui.py` (`_update_map`, panel peta di samping video), `main.py` (`AA_ShareOpenGLContexts`, import `ui` sebelum `QApplication`).
+- **GPS**: `thruster_controller.py` meminta `GLOBAL_POSITION_INT` dan `GPS_RAW_INT` (`GPS_RATE_HZ`), `status()` menambah `position`, `gps_fix_name`, `gps_sats`, `gps_hdop`.
+- `config.py`: pengaturan `MAP_*` dan `GPS_RATE_HZ`. `.gitignore`: `map_cache/`.
+- Diuji: parsing GPS dengan pesan MAVLink palsu, dan GUI terbuka (mode offscreen) dengan satu panel kamera + peta. **Belum diuji** dengan Pixhawk, GPS, dan kamera asli.
+

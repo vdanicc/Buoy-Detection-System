@@ -1,0 +1,148 @@
+<!DOCTYPE html>  <!-- dokumen HTML5 -->
+<html lang="id">  <!-- bahasa halaman: Indonesia -->
+<head>  <!-- bagian kepala -->
+<meta charset="utf-8">  <!-- huruf UTF-8 -->
+<meta name="viewport" content="width=device-width, initial-scale=1">  <!-- ukuran halaman mengikuti layar -->
+<title>Peta kapal</title>  <!-- judul halaman -->
+<link rel="stylesheet" href="leaflet/leaflet.css">  <!-- gaya bawaan Leaflet (file lokal) -->
+<style>  /* mulai gaya tambahan */
+  html, body, #map { height: 100%; margin: 0; background: #0b1d2c; }  /* peta memenuhi seluruh halaman, latar biru gelap */
+  .leaflet-container { background: #0b1d2c; font-family: "Segoe UI", system-ui, sans-serif; }  /* latar & huruf peta */
+  .leaflet-control-layers, .leaflet-bar a, .map-panel {  /* kotak pilihan layer, tombol zoom, panel info */
+    background: rgba(7, 19, 33, 0.88) !important; color: #e8f0f8 !important;  /* latar gelap transparan, teks terang */
+    border: 1px solid #2b4a66 !important; border-radius: 8px !important;  /* garis tepi & sudut membulat */
+  }  /* tutup aturan */
+  .leaflet-control-layers { padding: 4px 8px; font-size: 12px; }  /* jarak & ukuran huruf pilihan layer */
+  .leaflet-control-layers label { margin: 2px 0; }  /* jarak antar pilihan */
+  .leaflet-bar a { border-bottom: 1px solid #2b4a66 !important; }  /* garis antar tombol zoom */
+  .leaflet-control-attribution { background: rgba(7, 19, 33, 0.7) !important; color: #8ea8bf !important; font-size: 10px; }  /* gaya teks sumber peta (attribution) */
+  .leaflet-control-attribution a { color: #80c8f0 !important; }  /* warna link sumber peta */
+  .leaflet-control-scale-line { background: rgba(7, 19, 33, 0.7); color: #e8f0f8; border-color: #8ea8bf; }  /* gaya garis skala */
+  .map-panel { padding: 5px 8px; font-size: 11.5px; line-height: 1.35; max-width: 210px; }  /* gaya panel info GPS */
+  .map-panel b { color: #ffd23f; }  /* teks tebal kuning */
+  .map-panel .muted { color: #8ea8bf; }  /* teks abu-abu */
+  .map-buttons { display: flex; flex-direction: column; gap: 4px; }  /* tombol disusun ke bawah */
+  .map-buttons button {  /* gaya tombol peta */
+    background: rgba(7, 19, 33, 0.88); color: #e8f0f8; border: 1px solid #2b4a66; border-radius: 7px;  /* warna & garis tepi tombol */
+    padding: 5px 8px; font: 600 12px "Segoe UI", system-ui, sans-serif; cursor: pointer; text-align: left;  /* jarak, huruf, kursor tangan */
+  }  /* tutup aturan */
+  .map-buttons button.on { background: #137a5a; border-color: #2fd39b; }  /* tombol aktif berwarna hijau */
+  .boat-marker { background: none; border: none; }  /* penanda kapal tanpa latar */
+  .boat-rot { width: 36px; height: 36px; transform-origin: 50% 50%; transition: transform 0.2s linear; }  /* ikon kapal bisa diputar halus */
+  .boat-rot.stale { opacity: 0.35; }  /* ikon pudar saat GPS hilang */
+</style>  <!-- tutup gaya -->
+</head>  <!-- tutup kepala -->
+<body>  <!-- isi halaman -->
+<div id="map"></div>  <!-- tempat peta -->
+<script src="leaflet/leaflet.js"></script>  <!-- muat library Leaflet (file lokal) -->
+<script>  // mulai kode JavaScript
+  // Pengaturan dikirim dari Python lewat query string (lihat map_widget.py).
+  const q = new URLSearchParams(location.search);  // baca query string dari alamat halaman
+  const num = (k, d) => (q.has(k) && !isNaN(parseFloat(q.get(k)))) ? parseFloat(q.get(k)) : d;  // fungsi baca angka dari query (atau nilai default)
+  const CFG = {  // pengaturan peta
+    lat: num("lat", -2.5), lon: num("lon", 118.0), zoom: num("z", 5), fixZoom: num("fz", 18),  // posisi awal, zoom awal, zoom saat GPS pertama didapat
+    step: num("step", 0.5), maxPoints: num("max", 5000), layer: q.get("layer") || "satelit",  // jarak minimum titik jejak, maksimum titik jejak, layer awal
+  };  // tutup pengaturan
+
+  const map = L.map("map", { zoomControl: true }).setView([CFG.lat, CFG.lon], CFG.zoom);  // buat peta di div #map dan atur posisi awal
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');  // teks awalan sumber peta (pendek)
+
+  const satelit = L.tileLayer(  // layer satelit
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",  // alamat tile citra satelit Esri
+    { maxZoom: 21, maxNativeZoom: 19,  // zoom maksimum (tile asli sampai 19)
+      attribution: "Citra &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics, GIS User Community" });  // sumber citra satelit
+  const jalan = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",  // layer peta jalan OpenStreetMap
+    { maxZoom: 21, maxNativeZoom: 19,  // zoom maksimum (tile asli sampai 19)
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });  // sumber peta jalan
+  (CFG.layer === "jalan" ? jalan : satelit).addTo(map);  // pasang layer awal (satelit atau jalan)
+  L.control.layers({ "Satelit": satelit, "Peta jalan": jalan }, null,  // kotak pilihan layer Satelit / Peta jalan
+                   { position: "topright", collapsed: false }).addTo(map);  // di kanan atas, selalu terbuka
+  L.control.scale({ imperial: false, position: "bottomright" }).addTo(map);  // garis skala dalam meter di kanan bawah
+
+  // ---- Ikon kapal (SVG) yang diputar sesuai heading
+  const boatSvg =  // gambar kapal dalam SVG
+    '<svg viewBox="0 0 36 36" width="36" height="36">' +  // kanvas SVG 36x36
+    '<path d="M18 2 C24 9 25 20 24 32 L12 32 C11 20 12 9 18 2 Z" fill="#ffd23f" fill-opacity="0.92"' +  // badan kapal kuning
+    ' stroke="#071321" stroke-width="2"/>' +  // garis tepi badan kapal
+    '<path d="M18 7 L18 24" stroke="#071321" stroke-width="2" stroke-linecap="round"/></svg>';  // garis tengah penunjuk arah depan
+  const boatIcon = L.divIcon({ className: "boat-marker", html: '<div class="boat-rot">' + boatSvg + "</div>",  // ikon kapal dari HTML
+                               iconSize: [36, 36], iconAnchor: [18, 18] });  // ukuran ikon, titik tengah sebagai posisi
+  let boat = null;  // penanda kapal (dibuat saat posisi pertama datang)
+  const track = L.polyline([], { color: "#ffd23f", weight: 3, opacity: 0.9 }).addTo(map);  // garis jejak kapal kuning
+  let lastPoint = null;  // titik jejak terakhir
+  let hadFix = false;  // sudah pernah dapat GPS?
+  let follow = true;  // peta mengikuti kapal?
+
+  // ---- Tombol Ikuti kapal / Hapus jejak (kiri atas, di bawah zoom)
+  const Buttons = L.Control.extend({  // buat kontrol tombol sendiri
+    onAdd() {  // dipanggil Leaflet saat kontrol dipasang
+      const div = L.DomUtil.create("div", "map-buttons");  // wadah tombol
+      this.followBtn = L.DomUtil.create("button", "on", div);  // tombol Ikuti kapal (awal aktif)
+      this.followBtn.textContent = "⌖ Ikuti kapal";  // teks tombol
+      const clearBtn = L.DomUtil.create("button", "", div);  // tombol Hapus jejak
+      clearBtn.textContent = "✕ Hapus jejak";  // teks tombol
+      L.DomEvent.disableClickPropagation(div);  // klik tombol tidak ikut menggeser peta
+      L.DomEvent.on(this.followBtn, "click", () => setFollow(!follow));  // klik: aktif/nonaktifkan ikuti kapal
+      L.DomEvent.on(clearBtn, "click", () => clearTrack());  // klik: hapus jejak
+      return div;  // kembalikan wadah
+    },  // tutup onAdd
+  });  // tutup kontrol
+  const buttons = new Buttons({ position: "topleft" }).addTo(map);  // pasang tombol di kiri atas
+  // ---- Panel info GPS (kiri atas, di bawah tombol)
+  const Info = L.Control.extend({  // buat kontrol panel info
+    onAdd() { this.div = L.DomUtil.create("div", "map-panel"); this.set("Menunggu Pixhawk ..."); return this.div; },  // buat panel dengan teks awal
+    set(html) { if (this.div) this.div.innerHTML = html; },  // ubah isi panel
+  });  // tutup kontrol
+  const info = new Info({ position: "topleft" }).addTo(map);  // pasang panel di kiri atas
+
+  function setFollow(on) {  // aktif/nonaktifkan mode ikuti kapal
+    follow = on;  // simpan status
+    buttons.followBtn.classList.toggle("on", on);  // warna tombol sesuai status
+    if (on && boat) map.panTo(boat.getLatLng());  // jika aktif, langsung arahkan ke kapal
+  }  // tutup fungsi
+  map.on("dragstart", () => setFollow(false));  // peta digeser manual: berhenti mengikuti kapal
+
+  // ---- API yang dipanggil dari Python (runJavaScript)
+  window.updateBoat = function (lat, lon, heading, html) {  // perbarui posisi & arah kapal
+    const pos = L.latLng(lat, lon);  // posisi baru
+    if (!boat) boat = L.marker(pos, { icon: boatIcon, interactive: false, keyboard: false }).addTo(map);  // belum ada penanda? buat
+    else boat.setLatLng(pos);  // sudah ada: pindahkan
+    const rot = boat.getElement() && boat.getElement().querySelector(".boat-rot");  // elemen ikon yang diputar
+    if (rot) {  // ada?
+      rot.classList.remove("stale");  // hilangkan efek pudar
+      if (heading !== null && !isNaN(heading)) rot.style.transform = "rotate(" + heading + "deg)";  // putar sesuai heading
+    }  // tutup if
+    if (!lastPoint || map.distance(lastPoint, pos) >= CFG.step) {  // titik pertama atau sudah bergerak cukup jauh?
+      track.addLatLng(pos);  // tambahkan titik ke jejak
+      lastPoint = pos;  // simpan titik terakhir
+      const pts = track.getLatLngs();  // semua titik jejak
+      if (pts.length > CFG.maxPoints) track.setLatLngs(pts.slice(pts.length - CFG.maxPoints));  // terlalu banyak? buang titik paling lama
+    }  // tutup if
+    if (!hadFix) { map.setView(pos, CFG.fixZoom); hadFix = true; }  // GPS pertama kali: zoom ke kapal
+    else if (follow) map.panTo(pos, { animate: true, duration: 0.25 });  // berikutnya: geser peta jika mode ikuti aktif
+    info.set(html);  // perbarui panel info
+  };  // tutup fungsi
+
+  window.noFix = function (html) {  // dipanggil saat posisi GPS hilang
+    const rot = boat && boat.getElement() && boat.getElement().querySelector(".boat-rot");  // elemen ikon kapal
+    if (rot) rot.classList.add("stale");  // buat ikon pudar
+    info.set(html);  // perbarui panel info
+  };  // tutup fungsi
+
+  window.clearTrack = function () {  // hapus jejak kapal
+    track.setLatLngs([]);  // kosongkan garis
+    lastPoint = boat ? boat.getLatLng() : null;  // titik awal = posisi kapal sekarang
+    if (lastPoint) track.addLatLng(lastPoint);  // mulai jejak baru dari posisi kapal
+  };  // tutup fungsi
+
+  window.setBaseLayer = function (name) {  // ganti layer dasar dari Python
+    const want = name === "jalan" ? jalan : satelit;  // layer yang diminta
+    const other = want === jalan ? satelit : jalan;  // layer yang lain
+    if (map.hasLayer(other)) map.removeLayer(other);  // lepas layer lain
+    if (!map.hasLayer(want)) want.addTo(map);  // pasang layer yang diminta
+  };  // tutup fungsi
+
+  window.mapReady = true;  // tanda bagi Python bahwa peta sudah siap
+</script>  <!-- tutup kode JavaScript -->
+</body>  <!-- tutup isi halaman -->
+</html>  <!-- tutup dokumen -->

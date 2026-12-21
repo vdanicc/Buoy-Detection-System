@@ -6,7 +6,8 @@ Dashboard GUI untuk ASV (Autonomous Surface Vehicle) yang membaca telemetri Pixh
 
 - Telemetri roll, pitch, dan yaw dari Pixhawk
 - Deteksi buoy merah dan hijau dari kamera, lengkap dengan label dan persentase keyakinan
-- Dukungan dua kamera (depan dan belakang)
+- Satu kamera depan (kamera belakang tidak dipakai di versi ini)
+- Peta Leaflet: posisi, arah, dan jejak kapal dari GPS Pixhawk
 - Keputusan otomatis: hijau = maju, merah = mundur, lainnya = netral
 - Tombol Emergency Stop untuk keamanan
 
@@ -48,6 +49,8 @@ python main.py
 
 Tutup QGroundControl atau Mission Planner terlebih dahulu, karena satu port tidak bisa dipakai dua program.
 
+Peta memuat gambar dari internet (satelit Esri / OpenStreetMap). Tanpa internet latar peta gelap, tetapi ikon kapal dan jejak tetap tampil. Kapal baru muncul setelah GPS Pixhawk mendapat fix.
+
 ## Struktur proyek
 
 | File | Fungsi |
@@ -55,6 +58,8 @@ Tutup QGroundControl atau Mission Planner terlebih dahulu, karena satu port tida
 | `main.py` | Titik masuk aplikasi |
 | `ui.py` | Tampilan dashboard |
 | `detector.py` | Deteksi buoy dengan YOLOv8 |
-| `thruster_controller.py` | Komunikasi dengan Pixhawk |
+| `thruster_controller.py` | Komunikasi dengan Pixhawk (telemetri, GPS, thruster) |
+| `map_widget.py` | Panel peta Leaflet di dalam GUI |
+| `map/` | Halaman peta dan library Leaflet (sudah disertakan) |
 | `config.py` | Pengaturan aplikasi |
 | `weights/best.pt` | Model hasil training |

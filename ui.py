@@ -1,6 +1,7 @@
 """PySide6 desktop interface: 2 kamera (depan & belakang) + kontrol thruster Pixhawk."""
 from __future__ import annotations
 
+import html
 import time
 from datetime import datetime
 
@@ -35,18 +36,26 @@ from config import (
     DEFAULT_THRUST_PERCENT,
     FRONT_CAMERA_INDEX,
     LOST_HOLD_S,
+    MAP_UPDATE_HZ,
     MAVLINK_CONNECTION,
     MAX_THRUST_PERCENT,
     MODEL_PATH,
     REAR_CAMERA_INDEX,
 )
 from decision import COMMAND_LABELS, FORWARD, NEUTRAL, REVERSE, ThrustDecision
+from map_widget import MapWidget  # peta Leaflet (QtWebEngine)
 from thruster_controller import ThrusterController
 from worker import DetectionWorker
 
-ROLES = ("front", "rear")
+ROLES = ("front",)   # versi satu kamera: hanya kamera depan
 ROLE_TITLES = {"front": "KAMERA DEPAN", "rear": "KAMERA BELAKANG"}
 NOT_USED = -1
+
+
+def heading_name(deg: float) -> str:
+    """Derajat heading -> arah mata angin (N, NE, E, ...)."""
+    names = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    return names[int(((deg % 360) + 22.5) // 45) % 8]
 
 APP_STYLE = """
 QWidget { background-color: #071321; color: #e8f0f8; font-family: 'Segoe UI'; font-size: 10pt; }
@@ -123,6 +132,7 @@ class MainWindow(QMainWindow):
         self.closing = False
         self.refreshing_cameras = False
         self.last_counts = (0, 0, 0)
+        self._last_map_update = 0.0
 
         self.decision = ThrustDecision(
             cameras=tuple(DECISION_CAMERAS),
@@ -294,6 +304,18 @@ class MainWindow(QMainWindow):
             self.video_labels[role] = label
             layout.addWidget(label, 1)
             videos.addWidget(panel, 1)
+
+        # Panel peta Leaflet di sebelah video (posisi kapal dari GPS Pixhawk)
+        map_panel = QFrame(objectName="videoPanel")
+        map_layout = QVBoxLayout(map_panel)
+        map_layout.setContentsMargins(8, 6, 8, 8)
+        map_layout.setSpacing(4)
+        self.map_title = QLabel("PETA · MENUNGGU GPS", objectName="videoTitle")
+        map_layout.addWidget(self.map_title)
+        self.map_widget = MapWidget()
+        self.map_widget.setMinimumSize(280, 200)
+        map_layout.addWidget(self.map_widget, 1)
+        videos.addWidget(map_panel, 1)
         center.addLayout(videos, 1)
         center.setStretch(0, 1)
 
@@ -736,6 +758,27 @@ class MainWindow(QMainWindow):
             status_label.setStyleSheet("color: #c9d6e2;")
             status_label.setToolTip("Klik Connect Pixhawk")
 
+    def _update_map(self, st: dict) -> None:
+        """Kirim posisi + arah kapal ke peta (dibatasi MAP_UPDATE_HZ per detik)."""
+        now = time.monotonic()
+        if now - self._last_map_update < 1.0 / max(0.5, float(MAP_UPDATE_HZ)):
+            return
+        self._last_map_update = now
+        pos = st.get("position")
+        heading = st.get("heading") if st.get("roll") is not None and st.get("attitude_age", 99) <= ATTITUDE_STALE_S else None
+        fix, sats, hdop = st.get("gps_fix_name", "-"), st.get("gps_sats"), st.get("gps_hdop")
+        gps_text = f"GPS <b>{html.escape(str(fix))}</b>" + (f" · {sats} satelit" if sats is not None else "") \
+            + (f" · HDOP {hdop:.1f}" if hdop is not None else "")
+        if pos is not None:
+            lat, lon = pos
+            info = gps_text + (f"<br><span class='muted'>heading {heading:05.1f}° {heading_name(heading)}</span>"
+                               if heading is not None else "")
+            self.map_title.setText(f"PETA · {lat:.6f}, {lon:.6f} · GPS {fix}")
+        else:
+            info = gps_text + "<br><span class='muted'>Menunggu posisi GPS ...</span>"
+            self.map_title.setText(f"PETA · MENUNGGU GPS ({fix})")
+        self.map_widget.update_boat(pos, heading, info)
+
     def _control_tick(self) -> None:
         now = time.monotonic()
         command = self.decision.compute(now)
@@ -766,6 +809,7 @@ class MainWindow(QMainWindow):
             self.controller.set_command(command if auto else NEUTRAL)
             st = self.controller.status()
             self._update_attitude(st)
+            self._update_map(st)
             for msg in self.controller.pop_messages():
                 self._log(msg, with_time=False)
             if auto and not st["connected"]:
@@ -790,6 +834,10 @@ class MainWindow(QMainWindow):
             )
         else:
             self._update_attitude(None)
+            if time.monotonic() - self._last_map_update >= 1.0:
+                self._last_map_update = time.monotonic()
+                self.map_title.setText("PETA · PIXHAWK BELUM TERHUBUNG")
+                self.map_widget.update_boat(None, None, "<span class='muted'>Pixhawk belum terhubung</span>")
             self.link_label.setText(f"Port: {MAVLINK_CONNECTION}\nStatus: DISCONNECTED")
             self.output_label.setText("Output: - (Pixhawk belum terhubung)")
             self.footer_thruster.setText("PIXHAWK: DISCONNECTED")
@@ -803,6 +851,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.closing = True
         self.control_timer.stop()
+        self.map_widget.shutdown()
         if self.controller is not None:
             self.controller.stop(disarm=True)
             self.controller = None

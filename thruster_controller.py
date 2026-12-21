@@ -36,6 +36,7 @@ from config import (
     CONTROL_RATE_HZ,
     DEFAULT_THRUST_PERCENT,
     DIRECTION_CHANGE_PAUSE_S,
+    GPS_RATE_HZ,
     HEARTBEAT_TIMEOUT_S,
     MAVLINK_BAUD,
     MAVLINK_CONNECTION,
@@ -67,6 +68,11 @@ _MAV_CMD_DO_SET_MODE = 176
 _MAV_CMD_SET_MESSAGE_INTERVAL = 511
 _MAVLINK_MSG_ID_ATTITUDE = 30
 _MAV_DATA_STREAM_EXTRA1 = 10      # ArduPilot: grup stream yang berisi ATTITUDE
+_MAV_DATA_STREAM_POSITION = 6     # ArduPilot: grup stream yang berisi posisi GPS
+_MSG_ID_GPS_RAW_INT = 24
+_MSG_ID_GLOBAL_POSITION_INT = 33
+_POSITION_STALE_S = 3.0           # posisi GPS lebih tua dari ini dianggap basi
+GPS_FIX_NAMES = {0: "NO GPS", 1: "NO FIX", 2: "2D", 3: "3D", 4: "DGPS", 5: "RTK float", 6: "RTK fixed", 7: "static", 8: "PPP"}
 
 
 def throttle_for(command: str, thrust_percent: float) -> float:
@@ -151,6 +157,13 @@ class ThrusterController:
         self._yaw: float | None = None
         self._attitude_time = float("-inf")
 
+        # Posisi GPS untuk peta
+        self._position: tuple[float, float] | None = None       # (lintang, bujur)
+        self._position_time = float("-inf")
+        self._gps: tuple[int, int, float | None] | None = None  # (fix_type, satelit, hdop)
+        self._gps_time = float("-inf")
+        self._gps_raw_position: tuple[float, float] | None = None  # cadangan dari GPS_RAW_INT
+
         # Jeda pindah arah
         self._last_dir = NEUTRAL
         self._last_dir_time = float("-inf")
@@ -206,6 +219,10 @@ class ThrusterController:
     def status(self) -> dict[str, Any]:
         now = time.monotonic()
         with self._lock:
+            gps = self._gps if now - self._gps_time <= _POSITION_STALE_S else None
+            position = self._position if now - self._position_time <= _POSITION_STALE_S else None
+            if position is None and gps and gps[0] >= 2 and self._gps_raw_position:
+                position = self._gps_raw_position
             return {
                 "connected": self._connected,
                 "port": self._port,
@@ -227,6 +244,11 @@ class ThrusterController:
                 "yaw": self._yaw,                      # -180..180
                 "heading": None if self._yaw is None else self._yaw % 360.0,  # 0..360
                 "attitude_age": now - self._attitude_time,
+                # GPS / peta
+                "position": position,
+                "gps_fix_name": GPS_FIX_NAMES.get(gps[0], "?") if gps else "-",
+                "gps_sats": gps[1] if gps else None,
+                "gps_hdop": gps[2] if gps else None,
             }
 
     def pop_messages(self) -> list[str]:
@@ -416,6 +438,8 @@ class ThrusterController:
             self._armed = False
             self._roll = self._pitch = self._yaw = None
             self._attitude_time = float("-inf")
+            self._position = self._gps = self._gps_raw_position = None
+            self._position_time = self._gps_time = float("-inf")
 
     # ---- minta stream telemetri
     def _request_telemetry(self) -> None:
@@ -434,7 +458,26 @@ class ThrusterController:
             interval_us,
             0, 0, 0, 0, 0,
         )
+        # Posisi GPS untuk peta: GLOBAL_POSITION_INT dan GPS_RAW_INT.
+        gps_interval_us = int(1_000_000 / max(1.0, float(GPS_RATE_HZ)))
+        for msg_id in (_MSG_ID_GLOBAL_POSITION_INT, _MSG_ID_GPS_RAW_INT):
+            master.mav.command_long_send(
+                master.target_system,
+                master.target_component,
+                _MAV_CMD_SET_MESSAGE_INTERVAL,
+                0,
+                msg_id,
+                gps_interval_us,
+                0, 0, 0, 0, 0,
+            )
         if self._autopilot != "px4":
+            master.mav.request_data_stream_send(
+                master.target_system,
+                master.target_component,
+                _MAV_DATA_STREAM_POSITION,
+                int(GPS_RATE_HZ),
+                1,
+            )
             # Cadangan untuk ArduPilot lama: minta grup stream EXTRA1 (berisi ATTITUDE).
             master.mav.request_data_stream_send(
                 master.target_system,
@@ -476,6 +519,19 @@ class ThrusterController:
                     self._pitch = math.degrees(msg.pitch)
                     self._yaw = math.degrees(msg.yaw)
                     self._attitude_time = time.monotonic()
+            elif mtype == "GLOBAL_POSITION_INT":
+                if msg.lat != 0 or msg.lon != 0:
+                    with self._lock:
+                        self._position = (msg.lat / 1e7, msg.lon / 1e7)   # derajat = nilai / 10^7
+                        self._position_time = time.monotonic()
+            elif mtype == "GPS_RAW_INT":
+                hdop = None if msg.eph in (0, 0xFFFF) else msg.eph / 100.0
+                sats = int(msg.satellites_visible) if msg.satellites_visible != 255 else 0
+                with self._lock:
+                    self._gps = (int(msg.fix_type), sats, hdop)
+                    self._gps_time = time.monotonic()
+                    if msg.fix_type >= 2 and (msg.lat != 0 or msg.lon != 0):
+                        self._gps_raw_position = (msg.lat / 1e7, msg.lon / 1e7)
             elif mtype == "STATUSTEXT":
                 self._log(f"Pixhawk: {msg.text}")
             elif mtype == "COMMAND_ACK":
